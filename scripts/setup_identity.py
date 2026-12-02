@@ -90,6 +90,8 @@ def main():
         "requiredResourceAccess": [
             {"resourceAppId": AZURE_SQL_APP, "resourceAccess": [{"id": sql_scope, "type": "Scope"}]},
             {"resourceAppId": app_id, "resourceAccess": [{"id": scope["id"], "type": "Scope"}]},
+            # Keep anything added by setup_mcp.py.
+            *[r for r in app.get("requiredResourceAccess", []) if r["resourceAppId"] not in (AZURE_SQL_APP, app_id)],
         ],
     })
     if not az("ad", "sp", "show", "--id", app_id, check=False):

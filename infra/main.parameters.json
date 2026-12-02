@@ -22,6 +22,15 @@
     },
     "ssoAppId": {
       "value": "${{SSO_APP_ID}}"
+    },
+    "agentMode": {
+      "value": "${{AGENT_MODE}}"
+    },
+    "mcpAppId": {
+      "value": "${{MCP_APP_ID}}"
+    },
+    "agentOboScope": {
+      "value": "${{AGENT_OBO_SCOPE}}"
     }
   }
 }

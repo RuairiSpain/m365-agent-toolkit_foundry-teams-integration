@@ -12,11 +12,17 @@ param foundryProjectName string
 param foundryAgentName string = 'fabric-analyst'
 @description('"pending" on first run. scripts/setup_identity.py creates the app and sets it.')
 param ssoAppId string = 'pending'
+@description('direct, oauth, userentra or agentobo. Users can switch with /mode.')
+param agentMode string = 'direct'
+@description('Set by scripts/setup_mcp.py.')
+param mcpAppId string = 'pending'
+param agentOboScope string = 'pending'
 param tags object = {}
 
 var tenantId = subscription().tenantId
 var webAppName = '${baseName}-${uniqueString(resourceGroup().id)}'
 var botName = '${baseName}-bot-${uniqueString(resourceGroup().id)}'
+var mcpAppName = '${baseName}-mcp-${uniqueString(resourceGroup().id)}'
 var foundryUserRoleId = '53ca6127-db72-4b80-b1b0-d745d6d5456d'
 
 resource identity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
@@ -78,6 +84,50 @@ resource web 'Microsoft.Web/sites@2023-12-01' = {
         { name: 'FOUNDRY_AGENT_NAME', value: foundryAgentName }
         { name: 'FABRIC_SQL_SERVER', value: fabricSqlServer }
         { name: 'FABRIC_SQL_DATABASE', value: fabricSqlDatabase }
+        { name: 'AGENT_MODE', value: agentMode }
+        { name: 'AGENT_NAME_OAUTH', value: '${foundryAgentName}-oauth' }
+        { name: 'AGENT_NAME_USERENTRA', value: '${foundryAgentName}-userentra' }
+        { name: 'AGENT_NAME_AGENTOBO', value: '${foundryAgentName}-agentobo' }
+        { name: 'AGENT_OBO_SCOPE', value: agentOboScope }
+      ]
+    }
+  }
+}
+
+// MCP server: separate identity, so its OBO rights are separate from the bot's.
+resource mcpIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
+  name: '${baseName}-mcp-id'
+  location: location
+  tags: tags
+}
+
+resource mcpWeb 'Microsoft.Web/sites@2023-12-01' = {
+  name: mcpAppName
+  location: location
+  tags: tags
+  identity: {
+    type: 'UserAssigned'
+    userAssignedIdentities: { '${mcpIdentity.id}': {} }
+  }
+  properties: {
+    serverFarmId: plan.id
+    httpsOnly: true
+    siteConfig: {
+      linuxFxVersion: 'PYTHON|3.12'
+      appCommandLine: 'python mcp_server.py'
+      alwaysOn: true
+      minTlsVersion: '1.2'
+      ftpsState: 'Disabled'
+      healthCheckPath: '/healthz'
+      appSettings: [
+        { name: 'SCM_DO_BUILD_DURING_DEPLOYMENT', value: 'true' }
+        { name: 'WEBSITES_PORT', value: '8000' }
+        { name: 'TENANT_ID', value: tenantId }
+        { name: 'MCP_APP_ID', value: mcpAppId }
+        { name: 'MCP_MI_CLIENT_ID', value: mcpIdentity.properties.clientId }
+        { name: 'MCP_PUBLIC_URL', value: 'https://${mcpAppName}.azurewebsites.net/mcp' }
+        { name: 'FABRIC_SQL_SERVER', value: fabricSqlServer }
+        { name: 'FABRIC_SQL_DATABASE', value: fabricSqlDatabase }
       ]
     }
   }
@@ -126,3 +176,7 @@ output BOT_MI_PRINCIPAL_ID string = identity.properties.principalId
 output TENANT_ID string = tenantId
 output WEBAPP_NAME string = web.name
 output WEBAPP_RESOURCE_ID string = web.id
+output MCP_WEBAPP_NAME string = mcpWeb.name
+output MCP_WEBAPP_RESOURCE_ID string = mcpWeb.id
+output MCP_URL string = 'https://${mcpWeb.properties.defaultHostName}/mcp'
+output MCP_MI_PRINCIPAL_ID string = mcpIdentity.properties.principalId
