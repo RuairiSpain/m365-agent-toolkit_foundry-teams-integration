@@ -2,6 +2,7 @@
 import asyncio
 import logging
 import os
+import re
 from collections import OrderedDict
 
 from aiohttp import web
@@ -16,7 +17,8 @@ from microsoft_agents.hosting.core import (
 
 from agent import FoundryAgent
 from fabric import FabricSql
-from identity import check_sql_token
+from identity import check_sql_token, check_user_token
+from mcp_agent import FOUNDRY_SCOPE, MODES, McpAgents
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("proxy")
@@ -49,6 +51,39 @@ def build_web_app(env=os.environ) -> web.Application:
     )
     agent = FoundryAgent(project.get_openai_client(), env["FOUNDRY_AGENT_NAME"], fabric)
     conversations, seen, locks = Bounded(), Bounded(), Bounded()
+    mcp_agents = McpAgents(env["FOUNDRY_PROJECT_ENDPOINT"], {m: env[f"AGENT_NAME_{m.upper()}"] for m in MODES[1:]})
+    default_mode = env.get("AGENT_MODE", "direct")
+    if default_mode not in MODES:
+        raise ValueError(f"AGENT_MODE must be one of {MODES}")
+    modes, previous = Bounded(), Bounded()
+
+    def downstream(mode: str):
+        """Scope the proxy needs to call Foundry as the user, and the audiences it may come back with."""
+        if mode != "agentobo":
+            return FOUNDRY_SCOPE, {"https://ai.azure.com", "https://ai.azure.com/"}
+        scope = env.get("AGENT_OBO_SCOPE", "pending")
+        if not scope.startswith("api://"):
+            raise PermissionError("agentobo is not set up. Run scripts/setup_mcp.py --mode agentobo.")
+        resource = scope.rsplit("/", 1)[0]
+        return scope, {resource, resource.removeprefix("api://")}
+
+    async def ask_via_mcp(context: TurnContext, mode: str, key, oid: str, text: str) -> str:
+        try:
+            scope, audiences = downstream(mode)
+            exchanged = await auth.exchange_token(
+                context, scopes=[scope], auth_handler_id=HANDLER, exchange_connection="SSO")
+            token = check_user_token(exchanged.token, tenant_id, oid, audiences)
+            state = previous.get((*key, mode))
+            last = state[1] if state and state[0] == oid else None
+            reply = await asyncio.to_thread(mcp_agents.ask, mode, text, token, last)
+        except Exception as err:
+            log.exception("MCP mode %s failed", mode)
+            previous.pop((*key, mode), None)
+            # Experiment build: show the reason in chat so the modes can be compared.
+            return f"Mode '{mode}' failed: {type(err).__name__}: {str(err)[:600]}"
+        if reply.response_id:
+            previous.put((*key, mode), (oid, reply.response_id))
+        return reply.text
 
     def personal(context: TurnContext) -> bool:
         return context.activity.conversation.conversation_type in (None, "personal")
@@ -62,8 +97,19 @@ def build_web_app(env=os.environ) -> web.Application:
     @bot.message("/signout")
     async def sign_out(context: TurnContext, _state: TurnState):
         await auth.sign_out(context, HANDLER)
-        conversations.pop((context.activity.conversation.id, context.activity.from_property.id), None)
+        key = (context.activity.conversation.id, context.activity.from_property.id)
+        conversations.pop(key, None)
+        for mode in MODES:
+            previous.pop((*key, mode), None)
         await context.send_activity("Signed out.")
+
+    @bot.message(re.compile(r"^\s*/mode\b.*", re.IGNORECASE))
+    async def set_mode(context: TurnContext, _state: TurnState):
+        key = (context.activity.conversation.id, context.activity.from_property.id)
+        parts = context.activity.text.split()
+        if len(parts) > 1 and parts[1].lower() in MODES:
+            modes.put(key, parts[1].lower())
+        await context.send_activity(f"Mode: {modes.get(key, default_mode)}. Options: {', '.join(MODES)}.")
 
     @bot.activity("message", auth_handlers=[HANDLER])
     async def on_message(context: TurnContext, _state: TurnState):
@@ -84,6 +130,11 @@ def build_web_app(env=os.environ) -> web.Application:
             if key not in locks:
                 locks.put(key, asyncio.Lock())
             async with locks[key]:
+                mode = modes.get(key, default_mode)
+                if mode != "direct":
+                    answer = await ask_via_mcp(context, mode, key, oid, text)
+                    await context.send_activity(answer)
+                    return
                 state = conversations.get(key)
                 if not state or state[0] != oid:
                     state = (oid, await asyncio.to_thread(agent.new_conversation))

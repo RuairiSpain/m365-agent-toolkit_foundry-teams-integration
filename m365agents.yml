@@ -43,6 +43,11 @@ deploy:
       artifactFolder: src
       ignoreFile: .webappignore
       resourceId: ${{WEBAPP_RESOURCE_ID}}
+  - uses: azureAppService/zipDeploy
+    with:
+      artifactFolder: src
+      ignoreFile: .webappignore
+      resourceId: ${{MCP_WEBAPP_RESOURCE_ID}}
 
 publish:
   - uses: teamsApp/validateManifest

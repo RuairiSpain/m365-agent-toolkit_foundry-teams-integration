@@ -15,6 +15,7 @@ def settings_from_bicep():
     for name, value in re.findall(r"\{ name: '([A-Z0-9_]+)', value: (.+?) \}\n", bicep):
         env[name] = value.strip("'") if value.startswith("'") and "$" not in value else T
     env["FOUNDRY_PROJECT_ENDPOINT"] = "https://x.services.ai.azure.com/api/projects/p"
+    env["AGENT_MODE"] = "direct"
     return env
 
 

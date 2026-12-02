@@ -2,6 +2,9 @@
 
 MVP. Python. Built with the Microsoft 365 Agents SDK and deployed with the Microsoft 365 Agents Toolkit.
 
+Experimental MCP modes, where the Foundry agent calls Fabric itself: see [MCP_EXPERIMENTS.md](MCP_EXPERIMENTS.md).
+The rest of this page describes the default `direct` mode.
+
 ## Flow
 
 ```
@@ -78,7 +81,7 @@ A deny policy shows up here. Audit-only policies do not, so also check complianc
 
 ## Verified and not verified
 
-Verified offline: 29 unit tests, including SDK routing with a faked Bot Service and faked OBO; Bicep build; Toolkit YAML schema and Teams manifest validation.
+Verified offline: 44 tests, including SDK routing with a faked Bot Service and faked OBO; Bicep build; Toolkit YAML schema and Teams manifest validation.
 
 **Not verified: nothing has been deployed.** Watch these on first run:
 
