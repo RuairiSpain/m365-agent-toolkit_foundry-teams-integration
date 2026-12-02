@@ -1,0 +1,27 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "baseName": {
+      "value": "${{BASE_NAME}}"
+    },
+    "fabricSqlServer": {
+      "value": "${{FABRIC_SQL_SERVER}}"
+    },
+    "fabricSqlDatabase": {
+      "value": "${{FABRIC_SQL_DATABASE}}"
+    },
+    "foundryAccountName": {
+      "value": "${{FOUNDRY_ACCOUNT_NAME}}"
+    },
+    "foundryProjectName": {
+      "value": "${{FOUNDRY_PROJECT_NAME}}"
+    },
+    "foundryAgentName": {
+      "value": "${{FOUNDRY_AGENT_NAME}}"
+    },
+    "ssoAppId": {
+      "value": "${{SSO_APP_ID}}"
+    }
+  }
+}
